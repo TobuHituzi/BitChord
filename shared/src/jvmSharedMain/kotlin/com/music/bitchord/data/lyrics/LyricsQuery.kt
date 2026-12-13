@@ -1,5 +1,7 @@
 package com.music.bitchord.data.lyrics
 
+import java.util.Locale
+
 /**
  * A YouTube title, as a lyrics database would have indexed it.
  *
@@ -39,6 +41,43 @@ fun String.forLyricsSearch(): String {
  */
 fun String.artistForLyricsSearch(): String =
     removeSuffix(" - Topic").trim().ifBlank { trim() }
+
+/**
+ * A name as the fuzzy matchers read it: case folded, and everything that is
+ * not a letter or a digit taken out.
+ *
+ * Spacing and punctuation are the first things two catalogues disagree about —
+ * "夜に駆ける" against "夜に駆ける (Remix)", "Bump of Chicken" against
+ * "BUMP OF CHICKEN" — and none of it distinguishes one song from another. Both
+ * [LiriQo] and [PetitLyrics] compare names this way, because they are relays
+ * for catalogues that spell the same title several ways.
+ */
+internal fun String.normalizedForMatch(): String = buildString(length) {
+    this@normalizedForMatch.lowercase(Locale.ROOT).forEach { char ->
+        if (char.isLetterOrDigit()) append(char)
+    }
+}
+
+/**
+ * How close a candidate name is to [target], as a tier: 2 for the same name
+ * once [normalizedForMatch] has had it, 1 when one contains the other, 0 when
+ * there is nothing to compare, and -1 when it names a different song.
+ *
+ * The tiers are coarse on purpose. Everything finer than "exact" is already a
+ * guess, and a scanner that ranks one near title above another by a point or
+ * two is deciding between two wrong answers. Callers weigh the tiers against
+ * each other and reject the -1s; see [LiriQo] and [PetitLyrics].
+ */
+internal fun nameMatchScore(candidate: String?, target: String): Int {
+    val match = candidate?.normalizedForMatch().orEmpty()
+    val wanted = target.normalizedForMatch()
+    if (match.isEmpty() || wanted.isEmpty()) return 0
+    return when {
+        match == wanted -> 2
+        match.contains(wanted) || wanted.contains(match) -> 1
+        else -> -1
+    }
+}
 
 private val WHITESPACE = Regex("""\s+""")
 

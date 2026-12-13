@@ -102,6 +102,22 @@ enum class LyricsSource(
         detail = "Whole lines only, and always up",
         wordSynced = false,
     ),
+    // [LIRIQO] stays in the timed block: its aggregate sometimes carries a
+    // timing none of the hosts above produced, and a timed answer is worth one
+    // more round trip before the plain-text fallbacks. [PETITLYRICS] sits
+    // beside [GENIUS] because it is the same kind of answer — a web page, no
+    // timestamps, a catalogue the lyrics APIs do not have — and is asked last
+    // for the same reason.
+    LIRIQO(
+        label = "LiriQo",
+        detail = "Line-synced aggregate, strong on Japanese catalogue",
+        wordSynced = false,
+    ),
+    PETITLYRICS(
+        label = "PetitLyrics",
+        detail = "Plain text, deep Japanese catalogue",
+        wordSynced = false,
+    ),
     GENIUS(
         label = "Genius",
         detail = "Plain text fallback, massive web catalogue",

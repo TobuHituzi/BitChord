@@ -28,6 +28,8 @@ import java.util.concurrent.ConcurrentHashMap
  *    only place a track exists.
  *  - [LrcLib], [KuGou] — line-synced only, but between them
  *    almost always up, and [KuGou] carries a lot that the others don't.
+ *  - [LiriQo], [PetitLyrics] — the Japanese catalogue the others are thin
+ *    on: timings from an aggregate, plain text from PetitLyrics.
  *
  * Every enabled source is asked *at the same time*, but their answers are
  * taken in [order]: the loop awaits them one at a time in that sequence, so a
@@ -126,10 +128,11 @@ object LyricsRepository {
         val recording = known ?: hit?.isrc?.takeIf { it.isNotBlank() }
         val documents = SharedDocuments(this)
 
-        // Genius is a plain text web scraper. To preserve bandwidth and avoid rate-limiting,
-        // it starts lazily and is only contacted if all higher-priority synced sources miss.
+        // Genius and PetitLyrics are plain text web scrapers. To preserve
+        // bandwidth and avoid rate-limiting, they start lazily and are only
+        // contacted if all higher-priority synced sources miss.
         val racing: List<Pair<LyricsSource, Deferred<Result?>>> = sequence.map { source ->
-            val startMode = if (source == LyricsSource.GENIUS) kotlinx.coroutines.CoroutineStart.LAZY else kotlinx.coroutines.CoroutineStart.DEFAULT
+            val startMode = if (source.isPlainText()) kotlinx.coroutines.CoroutineStart.LAZY else kotlinx.coroutines.CoroutineStart.DEFAULT
             source to async(Dispatchers.IO, start = startMode) {
                 onSourceStarted?.invoke(source)
                 try {
@@ -181,8 +184,9 @@ object LyricsRepository {
         var lineSynced: Result? = null
         var plain: Result? = null
         for ((source, await) in racing) {
-            // If we already found a line-synced or better result, skip Genius completely
-            if ((lineSynced ?: plain) != null && source == LyricsSource.GENIUS) continue
+            // Once something timed (or even plain) has come back, the remaining
+            // plain-text scrapers cannot improve on it, so don't wait on them.
+            if ((lineSynced ?: plain) != null && source.isPlainText()) continue
 
             val found = runCatching { await() }.getOrNull() ?: continue
             if (found.lines.any { it.isWordSynced }) return found
@@ -225,12 +229,25 @@ object LyricsRepository {
             LyricsSource.YOUTUBE_MUSIC -> YouTubeMusicLyrics.lyrics(videoId)
             LyricsSource.LRCLIB -> LrcLib.lyrics(title, artist, durationMs)
             LyricsSource.KUGOU -> KuGou.lyrics(title, artist, durationMs, album)
+            LyricsSource.LIRIQO -> LiriQo.lyrics(title, artist, durationMs)
+            LyricsSource.PETITLYRICS -> PetitLyrics.lyrics(title, artist)
             LyricsSource.MEGALOBIZ -> Megalobiz.lyrics(title, artist)
             LyricsSource.GENIUS -> Genius.lyrics(title, artist)
         }
         // An instrumental's "pure music, please enjoy" is no lyrics, whoever relays it.
         return found?.takeUnless(KuGou::isInstrumentalNotice)
     }
+
+    /**
+     * Sources that answer with plain text rather than with timings.
+     *
+     * Both scrape a web page: there is no sync in either, and the page is the
+     * costlier kind of request. They are started after everything else for that
+     * reason, and skipped once another source has answered — paying for a
+     * second scrape to get a worse answer is not what "fallback" means.
+     */
+    private fun LyricsSource.isPlainText(): Boolean =
+        this == LyricsSource.GENIUS || this == LyricsSource.PETITLYRICS
 
     /**
      * Whichever source won, its lines get the same last pass: the answering
