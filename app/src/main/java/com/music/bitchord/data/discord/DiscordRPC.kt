@@ -15,7 +15,8 @@ import java.util.Locale
  * This talks to Discord as a *user*, over the same gateway its own client
  * uses — there is no official API for a third-party app to set a user's
  * presence, so the token in [token] is the account's own bearer token and the
- * socket identifies itself as Discord Android (see [SuperProperties]). That is
+ * socket identifies itself as Discord's web client in Android Chrome, the
+ * session the token was signed in on (see [SuperProperties]). That is
  * the only way this feature can exist, and it is why the settings screen warns
  * about it before asking for a login.
  *
@@ -36,9 +37,9 @@ class DiscordRPC(
     token: String,
 ) : KizzyRPC(
     token = token,
-    os = "Android",
-    browser = "Discord Android",
-    device = android.os.Build.DEVICE,
+    os = SuperProperties.OS,
+    browser = SuperProperties.BROWSER,
+    device = "",
     userAgent = SuperProperties.userAgent,
     superPropertiesBase64 = SuperProperties.superPropertiesBase64,
 ) {
@@ -85,17 +86,11 @@ class DiscordRPC(
 
         val buttonsList = mutableListOf<Pair<String, String>>()
         if (button1Visible) {
-            val resolvedText = resolveVariables(
-                button1Text.ifEmpty { DEFAULT_BUTTON_1 },
-                song,
-            )
+            val resolvedText = buttonLabel(button1Text, DEFAULT_BUTTON_1, song)
             buttonsList.add(resolvedText to watchUrl(song))
         }
         if (button2Visible) {
-            val resolvedText = resolveVariables(
-                button2Text.ifEmpty { DEFAULT_BUTTON_2 },
-                song,
-            )
+            val resolvedText = buttonLabel(button2Text, DEFAULT_BUTTON_2, song)
             buttonsList.add(resolvedText to PROJECT_URL)
         }
 
@@ -153,7 +148,7 @@ class DiscordRPC(
         context.getString(R.string.app_name).removeSuffix(" Dev")
 
     companion object {
-        const val PROJECT_URL = "https://github.com/kushagrasinghx/BitChord"
+        const val PROJECT_URL = "https://github.com/TeamBitChord/BitChord"
 
         const val DEFAULT_BUTTON_1 = "Listen on YouTube Music"
         const val DEFAULT_BUTTON_2 = "Visit BitChord"
@@ -173,6 +168,24 @@ class DiscordRPC(
                 .replace("{song_name}", song.title)
                 .replace("{artist_name}", song.artist)
                 .replace("{album_name}", song.albumName ?: "")
+        }
+
+        /** Discord drops a whole activity whose button label isn't 1 to 32 characters. */
+        const val BUTTON_LABEL_MAX = 32
+
+        /**
+         * A button's label with its variables filled in, kept to what Discord
+         * accepts: cut to fit with an ellipsis, and [fallback] when it comes
+         * out empty (an {album_name} for a single), so a long song name never
+         * takes the whole card down (#1258).
+         */
+        fun buttonLabel(text: String, fallback: String, song: Song): String {
+            val label = resolveVariables(text.ifEmpty { fallback }, song).trim()
+            if (label.isEmpty()) return fallback
+            if (label.codePointCount(0, label.length) <= BUTTON_LABEL_MAX) return label
+            // By code point, so an emoji is never cut in half.
+            val end = label.offsetByCodePoints(0, BUTTON_LABEL_MAX - 1)
+            return label.substring(0, end).trimEnd() + "…"
         }
     }
 }
